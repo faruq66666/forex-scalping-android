@@ -198,6 +198,7 @@ async fn stream_once(
                                 bid: b.price,
                                 ask: a.price,
                             };
+                            engine.set_last_spread((tick.ask - tick.bid).max(Decimal::ZERO));
                             for closed in agg.on_tick(tick) {
                                 if let Some(output) = engine.on_closed_candle(closed, Utc::now()) {
                                     if let Ok(json) = serde_json::to_string(&output) {

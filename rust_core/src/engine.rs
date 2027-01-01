@@ -20,6 +20,7 @@ pub struct Engine {
     h4: VecDeque<ClosedCandle>,
     blackout_events: Vec<DateTime<Utc>>,
     last_signal_at: Option<DateTime<Utc>>,
+    last_spread: Option<Decimal>,
 }
 
 impl Engine {
@@ -33,11 +34,16 @@ impl Engine {
             h4: VecDeque::with_capacity(MAX_HISTORY),
             blackout_events: Vec::new(),
             last_signal_at: None,
+            last_spread: None,
         }
     }
 
     pub fn set_blackout_events(&mut self, events: Vec<DateTime<Utc>>) {
         self.blackout_events = events;
+    }
+
+    pub fn set_last_spread(&mut self, spread: Decimal) {
+        self.last_spread = Some(spread);
     }
 
     pub fn push_history(&mut self, candle: ClosedCandle) {
@@ -114,7 +120,14 @@ impl Engine {
             }
         }
 
-        // Gate G4: Regime (simplified ADX/trend strength & range vs ATR on 4H)
+        // Spread filter (protects 5M SL from widening spreads during rollover/news)
+        if let Some(spread) = self.last_spread {
+            if spread > self.config.max_spread {
+                return self.no_trade("WIDE_SPREAD", now);
+            }
+        }
+
+        // Gate G4: Regime (Wilder ADX(14) & range vs ATR on 4H)
         let atr_4h = Self::compute_atr(&self.h4, 14);
         let adx_4h = Self::compute_trend_strength_adx(&self.h4, 14);
         let range_20_4h = Self::compute_range(&self.h4, 20);
@@ -241,42 +254,74 @@ impl Engine {
         hi - lo
     }
 
-    /// Directional strength proxy (0..100) using net directional movement vs total range.
+    /// Wilder's smoothed ADX(period) in range 0..100.
+    /// Falls back to single-window DX if fewer than `2 * period + 1` candles are available.
     fn compute_trend_strength_adx(candles: &VecDeque<ClosedCandle>, period: usize) -> Decimal {
         if candles.len() < period + 1 {
             return Decimal::ZERO;
         }
-        let start = candles.len() - period;
-        let mut plus_dm = Decimal::ZERO;
-        let mut minus_dm = Decimal::ZERO;
-        let mut total_tr = Decimal::ZERO;
+        let p = Decimal::from(period as u64);
+        let p_minus_1 = Decimal::from((period - 1) as u64);
 
-        for i in start..candles.len() {
+        // Compute TR, +DM, -DM series for all available pairs
+        let n = candles.len() - 1;
+        let mut trs = Vec::with_capacity(n);
+        let mut pdms = Vec::with_capacity(n);
+        let mut mdms = Vec::with_capacity(n);
+
+        for i in 1..candles.len() {
             let cur = &candles[i];
             let prev = &candles[i - 1];
             let up = cur.high() - prev.high();
             let down = prev.low() - cur.low();
-            if up > down && up > Decimal::ZERO {
-                plus_dm += up;
-            }
-            if down > up && down > Decimal::ZERO {
-                minus_dm += down;
-            }
+            let pdm = if up > down && up > Decimal::ZERO { up } else { Decimal::ZERO };
+            let mdm = if down > up && down > Decimal::ZERO { down } else { Decimal::ZERO };
             let tr = (cur.high() - cur.low())
                 .max((cur.high() - prev.close()).abs())
                 .max((cur.low() - prev.close()).abs());
-            total_tr += tr;
+            trs.push(tr);
+            pdms.push(pdm);
+            mdms.push(mdm);
         }
 
-        if total_tr <= Decimal::ZERO {
-            return Decimal::ZERO;
+        // Initial Wilder sums over the first `period` bars
+        let mut sm_tr: Decimal = trs[..period].iter().copied().sum();
+        let mut sm_pdm: Decimal = pdms[..period].iter().copied().sum();
+        let mut sm_mdm: Decimal = mdms[..period].iter().copied().sum();
+
+        let calc_dx = |tr: Decimal, pdm: Decimal, mdm: Decimal| -> Decimal {
+            if tr <= Decimal::ZERO {
+                return Decimal::ZERO;
+            }
+            let pdi = (pdm / tr) * dec!(100);
+            let mdi = (mdm / tr) * dec!(100);
+            let sum = pdi + mdi;
+            if sum <= Decimal::ZERO {
+                Decimal::ZERO
+            } else {
+                ((pdi - mdi).abs() / sum) * dec!(100)
+            }
+        };
+
+        let mut dxs = Vec::with_capacity(n - period + 1);
+        dxs.push(calc_dx(sm_tr, sm_pdm, sm_mdm));
+
+        for i in period..n {
+            sm_tr = sm_tr - (sm_tr / p) + trs[i];
+            sm_pdm = sm_pdm - (sm_pdm / p) + pdms[i];
+            sm_mdm = sm_mdm - (sm_mdm / p) + mdms[i];
+            dxs.push(calc_dx(sm_tr, sm_pdm, sm_mdm));
         }
-        let sum_dm = plus_dm + minus_dm;
-        if sum_dm <= Decimal::ZERO {
-            return Decimal::ZERO;
+
+        if dxs.len() < period {
+            return *dxs.last().unwrap_or(&Decimal::ZERO);
         }
-        let dx = ((plus_dm - minus_dm).abs() / sum_dm) * dec!(100);
-        dx
+
+        let mut adx: Decimal = dxs[..period].iter().copied().sum::<Decimal>() / p;
+        for dx in &dxs[period..] {
+            adx = ((adx * p_minus_1) + *dx) / p;
+        }
+        adx
     }
 
     /// Determines higher-timeframe bias from close vs SMA and recent swing midpoint.

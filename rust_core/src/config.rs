@@ -24,6 +24,8 @@ pub struct EngineConfig {
     pub stale_1h_sec: i64,
     pub stale_15m_sec: i64,
     pub stale_5m_sec: i64,
+    /// Maximum allowed bid-ask spread in price units (e.g. 0.0003 = 3 pips on EUR_USD).
+    pub max_spread: Decimal,
 }
 
 impl Default for EngineConfig {
@@ -47,6 +49,7 @@ impl Default for EngineConfig {
             stale_1h_sec: 2 * 3600,
             stale_15m_sec: 30 * 60,
             stale_5m_sec: 10 * 60,
+            max_spread: dec!(0.0003),
         }
     }
 }

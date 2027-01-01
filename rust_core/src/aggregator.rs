@@ -9,6 +9,9 @@ pub struct CandleAggregator {
     current_bucket: Option<i64>,
     forming: Option<Candle>,
     last_closed: Option<ClosedCandle>,
+    /// True until the first bucket transition completes, preventing a partial
+    /// candle formed mid-bucket after restart from entering the engine.
+    first_bucket_partial: bool,
 }
 
 impl CandleAggregator {
@@ -18,6 +21,7 @@ impl CandleAggregator {
             current_bucket: None,
             forming: None,
             last_closed: None,
+            first_bucket_partial: true,
         }
     }
 
@@ -36,7 +40,7 @@ impl CandleAggregator {
     }
 
     /// Feed a tick into the aggregator.
-    /// Returns `Some(ClosedCandle)` if this tick crossed into a new bucket and finalized the previous candle.
+    /// Returns `Some(ClosedCandle)` if this tick crossed into a new bucket and finalized the previous full candle.
     pub fn on_tick(&mut self, tick: Tick) -> Option<ClosedCandle> {
         let price = tick.mid();
         let bucket = self.bucket_of(tick.timestamp);
@@ -71,7 +75,7 @@ impl CandleAggregator {
                 None
             }
             Some(prev_bucket) if bucket > prev_bucket => {
-                let closed = self.forming.take().map(ClosedCandle::new_closed);
+                let prev_candle = self.forming.take();
                 let (open_time, close_time) = self.bucket_times(bucket);
                 self.current_bucket = Some(bucket);
                 self.forming = Some(Candle {
@@ -84,6 +88,13 @@ impl CandleAggregator {
                     close: price,
                     ticks: 1,
                 });
+
+                if self.first_bucket_partial {
+                    self.first_bucket_partial = false;
+                    return None;
+                }
+
+                let closed = prev_candle.map(ClosedCandle::new_closed);
                 if let Some(ref c) = closed {
                     self.last_closed = Some(c.clone());
                 }
