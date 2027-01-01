@@ -15,6 +15,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -26,6 +29,10 @@ class SignalService : Service() {
         const val SERVICE_NOTIF_ID = 1001
         const val EXTRA_TOKEN = "oanda_token"
         const val EXTRA_ACCOUNT = "oanda_account"
+        const val EXTRA_INSTRUMENT = "oanda_instrument"
+
+        private val _latestStatus = MutableStateFlow("Idle")
+        val latestStatus: StateFlow<String> = _latestStatus.asStateFlow()
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -39,7 +46,8 @@ class SignalService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val token = intent?.getStringExtra(EXTRA_TOKEN).orEmpty()
         val account = intent?.getStringExtra(EXTRA_ACCOUNT).orEmpty()
-        val notification = buildStatusNotification("Running live signal engine...")
+        val instrument = intent?.getStringExtra(EXTRA_INSTRUMENT).orEmpty().ifBlank { "EUR_USD" }
+        val notification = buildStatusNotification("Running $instrument signal engine...")
 
         // Fixes C4 & C5: ServiceInfo import + API level guard for Android 14 (Q/UPSIDE_DOWN_CAKE).
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -53,8 +61,11 @@ class SignalService : Service() {
         }
 
         if (NativeBridge.isLibraryLoaded && token.isNotBlank() && account.isNotBlank()) {
-            NativeBridge.nativeStart(token, account)
+            _latestStatus.value = "Starting $instrument (preloading history...)"
+            NativeBridge.nativeStart(token, account, instrument)
             startPollingLoop()
+        } else {
+            _latestStatus.value = "Missing library or OANDA credentials"
         }
 
         // START_STICKY ensures the OS restarts the service if killed under memory pressure.
@@ -69,15 +80,24 @@ class SignalService : Service() {
                 if (json != null) {
                     when (val event = SignalEvent.parse(json)) {
                         is SignalEvent.Signal -> {
+                            val summary = "SIGNAL ${event.direction} ${event.instrument} (Tier ${event.tier}) @ ${event.entry} | SL ${event.stopLoss} | TP ${event.takeProfit}"
+                            _latestStatus.value = summary
                             postAlert(
                                 "Signal ${event.direction} ${event.instrument} (Tier ${event.tier})",
                                 "Entry ${event.entry} | SL ${event.stopLoss} | TP ${event.takeProfit} | ${event.reason}"
                             )
                         }
+                        is SignalEvent.SetupArmed -> {
+                            _latestStatus.value = "SETUP_ARMED ${event.instrument} (${event.bias}) - ${event.reason}"
+                        }
+                        is SignalEvent.NoTrade -> {
+                            _latestStatus.value = "NO_TRADE ${event.instrument}: ${event.reason}"
+                        }
                         is SignalEvent.Error -> {
+                            _latestStatus.value = "ERROR: ${event.message}"
                             postAlert("Engine Warning", event.message)
                         }
-                        else -> Unit
+                        null -> Unit
                     }
                 }
                 delay(1000)

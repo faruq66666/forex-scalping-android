@@ -92,6 +92,7 @@ pub extern "system" fn Java_com_scalping_signal_NativeBridge_nativeStart(
     _class: JClass,
     token: JString,
     account_id: JString,
+    instrument: JString,
 ) {
     let token_str: String = match env.get_string(&token) {
         Ok(s) => s.into(),
@@ -101,9 +102,20 @@ pub extern "system" fn Java_com_scalping_signal_NativeBridge_nativeStart(
         Ok(s) => s.into(),
         Err(_) => return,
     };
+    let instrument_str: String = match env.get_string(&instrument) {
+        Ok(s) => {
+            let v: String = s.into();
+            if v.trim().is_empty() {
+                "EUR_USD".to_string()
+            } else {
+                v.trim().to_uppercase()
+            }
+        }
+        Err(_) => "EUR_USD".to_string(),
+    };
 
     let _ = std::panic::catch_unwind(|| {
-        let _ = start_engine(token_str, account_str, "EUR_USD".to_string());
+        let _ = start_engine(token_str, account_str, instrument_str);
     });
 }
 

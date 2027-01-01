@@ -17,7 +17,7 @@ object NativeBridge {
         }
     }
 
-    external fun nativeStart(token: String, accountId: String)
+    external fun nativeStart(token: String, accountId: String, instrument: String)
     external fun nativePoll(): String?
     external fun nativeStop()
 }

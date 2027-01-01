@@ -20,15 +20,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
@@ -44,15 +48,19 @@ class MainActivity : ComponentActivity() {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
 
+        val pairs = listOf("EUR_USD", "GBP_USD", "USD_JPY", "XAU_USD")
+
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     var token by remember { mutableStateOf("") }
                     var accountId by remember { mutableStateOf("") }
-                    var status by remember {
-                        mutableStateOf(
-                            if (NativeBridge.isLibraryLoaded) "Engine ready" else "libsignal_engine.so not loaded"
-                        )
+                    var selectedPair by remember { mutableStateOf("EUR_USD") }
+                    val engineStatus by SignalService.latestStatus.collectAsState()
+                    val libStatus = if (NativeBridge.isLibraryLoaded) {
+                        "Engine ready"
+                    } else {
+                        "libsignal_engine.so not loaded"
                     }
 
                     Column(
@@ -65,12 +73,33 @@ class MainActivity : ComponentActivity() {
                             text = "Forex Scalping Signal",
                             style = MaterialTheme.typography.headlineSmall
                         )
-                        Text(text = "Status: $status")
+                        Text(
+                            text = libStatus,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+
+                        Text(
+                            text = "Pair",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            pairs.forEach { pair ->
+                                FilterChip(
+                                    selected = selectedPair == pair,
+                                    onClick = { selectedPair = pair },
+                                    label = { Text(pair.replace("_", "/")) }
+                                )
+                            }
+                        }
 
                         OutlinedTextField(
                             value = accountId,
                             onValueChange = { accountId = it },
                             label = { Text("OANDA Practice Account ID") },
+                            singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
 
@@ -78,6 +107,8 @@ class MainActivity : ComponentActivity() {
                             value = token,
                             onValueChange = { token = it },
                             label = { Text("OANDA API Token") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth()
                         )
 
@@ -89,18 +120,33 @@ class MainActivity : ComponentActivity() {
                                 val intent = Intent(this@MainActivity, SignalService::class.java).apply {
                                     putExtra(SignalService.EXTRA_TOKEN, token.trim())
                                     putExtra(SignalService.EXTRA_ACCOUNT, accountId.trim())
+                                    putExtra(SignalService.EXTRA_INSTRUMENT, selectedPair)
                                 }
                                 startForegroundService(intent)
-                                status = "Service started"
                             }) {
                                 Text("Start Live")
                             }
 
                             Button(onClick = {
                                 stopService(Intent(this@MainActivity, SignalService::class.java))
-                                status = "Service stopped"
                             }) {
                                 Text("Stop")
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Text(
+                                    text = "Latest Engine Status",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = engineStatus,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
                             }
                         }
                     }
