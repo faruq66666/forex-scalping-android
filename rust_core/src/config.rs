@@ -53,3 +53,19 @@ impl Default for EngineConfig {
         }
     }
 }
+
+impl EngineConfig {
+    /// Returns default config with pair-appropriate `max_spread` (in price units).
+    pub fn for_instrument(instrument: &str) -> Self {
+        let mut cfg = Self::default();
+        let sym = instrument.to_uppercase();
+        cfg.max_spread = if sym.contains("JPY") {
+            dec!(0.03)
+        } else if sym.contains("XAU") {
+            dec!(0.40)
+        } else {
+            dec!(0.0003)
+        };
+        cfg
+    }
+}

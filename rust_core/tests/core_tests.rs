@@ -102,6 +102,14 @@ fn test_walk_forward_empty_does_not_pass_live_gate() {
 }
 
 #[test]
+fn test_config_max_spread_per_instrument() {
+    assert_eq!(EngineConfig::for_instrument("EUR_USD").max_spread, dec!(0.0003));
+    assert_eq!(EngineConfig::for_instrument("GBP_USD").max_spread, dec!(0.0003));
+    assert_eq!(EngineConfig::for_instrument("USD_JPY").max_spread, dec!(0.03));
+    assert_eq!(EngineConfig::for_instrument("XAU_USD").max_spread, dec!(0.40));
+}
+
+#[test]
 fn test_engine_warmup_gate_g1() {
     let mut engine = Engine::new("EUR_USD", EngineConfig::default());
     let now = Utc::now();

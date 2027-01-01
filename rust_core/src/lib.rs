@@ -41,7 +41,7 @@ pub fn start_engine(token: String, account_id: String, instrument: String) -> an
 
     let (tx, rx) = mpsc::channel::<String>(128);
     let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
-    let engine = Engine::new(instrument.clone(), EngineConfig::default());
+    let engine = Engine::new(instrument.clone(), EngineConfig::for_instrument(&instrument));
 
     runtime.spawn(oanda::run_stream_loop(
         token,
