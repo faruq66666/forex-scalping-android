@@ -1,5 +1,6 @@
 pub mod aggregator;
 pub mod backtest;
+pub mod blackout;
 pub mod config;
 pub mod engine;
 pub mod models;

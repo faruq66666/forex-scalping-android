@@ -110,6 +110,17 @@ fn test_config_max_spread_per_instrument() {
 }
 
 #[test]
+fn test_blackout_parse_high_impact_only() {
+    let json = r#"[
+        {"title":"US NFP","impact":"HIGH","timestamp":"2027-01-01T13:30:00Z"},
+        {"title":"Minor Speech","impact":"low","timestamp":"2027-01-01T14:00:00Z"},
+        {"title":"CPI Release","impact":"High","timestamp":"2027-01-01T15:30:00Z"}
+    ]"#;
+    let events = signal_engine::blackout::parse_high_impact_events(json).unwrap();
+    assert_eq!(events.len(), 2);
+}
+
+#[test]
 fn test_engine_warmup_gate_g1() {
     let mut engine = Engine::new("EUR_USD", EngineConfig::default());
     let now = Utc::now();
